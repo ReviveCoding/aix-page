@@ -23,3 +23,16 @@ def test_empty_feature_records():
 def test_duplicate_feature_columns_are_rejected():
     with pytest.raises(ValueError, match="unique column"):
         records(pd.DataFrame([[1, 2]], columns=["Position", "Position"]))
+
+
+def test_duplicate_unused_labels_do_not_change_features():
+    frame = pd.DataFrame({name: [3] for name in FEATURE_COLUMNS})
+    frame["normalized_position"] = 0.5
+    expected = records(frame)
+    unused = pd.DataFrame([[1, 2]], columns=["unused", "unused"])
+    assert records(pd.concat([frame, unused], axis=1)) == expected
+
+
+def test_nonempty_rows_with_missing_feature_columns_are_rejected():
+    with pytest.raises(KeyError):
+        records(pd.DataFrame(index=[1]))

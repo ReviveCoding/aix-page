@@ -25,14 +25,15 @@ def require_string_columns(frame: pd.DataFrame) -> list[str]:
 
 def records(frame: pd.DataFrame) -> list[dict[str, float]]:
     columns = require_string_columns(frame)
-    if not frame.columns.is_unique:
-        raise ValueError("Hashed-linear feature frames require unique column labels")
-    if frame.empty:
+    if len(frame.index) == 0:
         return []
     rows: list[dict[str, float]] = []
     history: list[str] = [column for column in columns if column.startswith("hist_")]
     feature_count = len(FEATURE_COLUMNS)
     required_columns = [*FEATURE_COLUMNS, "normalized_position", *history]
+    duplicate_columns = frame.columns[frame.columns.duplicated()]
+    if duplicate_columns.isin(required_columns).any():
+        raise ValueError("Hashed-linear feature frames require unique column labels for features")
     for values in frame[required_columns].itertuples(index=False, name=None):
         item: dict[str, float] = {
             f"{column}={int(value)}": 1.0
