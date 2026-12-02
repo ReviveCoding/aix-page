@@ -116,9 +116,16 @@ def jackknife_difference(
         if arm not in totals.index:
             return np.full(20, np.nan)
         cells = held.reindex([(arm, bucket) for bucket in range(20)], fill_value=0)
-        remaining_sum = float(totals.loc[arm, "sum"]) - cells["sum"].to_numpy(dtype=float)
-        remaining_n = int(totals.loc[arm, "count"]) - cells["count"].to_numpy(dtype=np.int64)
-        return np.divide(remaining_sum, remaining_n, out=np.full(20, np.nan), where=remaining_n > 0)
+        arm_total = totals.loc[[arm]]
+        remaining_sum = arm_total["sum"].to_numpy(dtype=float)[0] - cells["sum"].to_numpy(
+            dtype=float
+        )
+        remaining_n = arm_total["count"].to_numpy(dtype=np.int64)[0] - cells["count"].to_numpy(
+            dtype=np.int64
+        )
+        result = np.full(20, np.nan)
+        np.divide(remaining_sum, remaining_n, out=result, where=remaining_n > 0)
+        return result
 
     if np.isinf(subset[metric].to_numpy(dtype=float, na_value=np.nan)).any():
         # Subtracting a held-out infinity from an infinite sum cannot recover
