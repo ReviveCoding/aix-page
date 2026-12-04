@@ -54,14 +54,14 @@ def main() -> None:
     for name, columns in KEYS.items():
         group = ", ".join(columns)
         connection.execute(
-            f"CREATE OR REPLACE TABLE hist_{name}_total AS "
-            f"SELECT {group}, sum(click)::DOUBLE clicks, sum(impression)::DOUBLE impressions, "
-            f"count(*) support FROM {train} GROUP BY {group}"
+            f"CREATE OR REPLACE TABLE hist_{name}_fold AS "
+            f"SELECT {group}, oof_fold, sum(click) clicks, sum(impression) impressions, "
+            f"count(*) support FROM {train} GROUP BY {group}, oof_fold"
         )
         connection.execute(
-            f"CREATE OR REPLACE TABLE hist_{name}_fold AS "
-            f"SELECT {group}, oof_fold, sum(click)::DOUBLE clicks, "
-            f"sum(impression)::DOUBLE impressions FROM {train} GROUP BY {group}, oof_fold"
+            f"CREATE OR REPLACE TABLE hist_{name}_total AS "
+            f"SELECT {group}, sum(clicks)::DOUBLE clicks, sum(impressions)::DOUBLE impressions, "
+            f"sum(support)::BIGINT support FROM hist_{name}_fold GROUP BY {group}"
         )
     global_clicks, global_impressions = connection.execute(
         f"SELECT sum(click)::DOUBLE, sum(impression)::DOUBLE FROM {train}"
