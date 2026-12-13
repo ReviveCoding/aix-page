@@ -23,8 +23,8 @@ from aix_page.models.xgb_binomial import aggregated_binomial_objective
 from aix_page.utils.hashing import sha256_file
 
 ROOT = Path(__file__).resolve().parents[1]
-FEATURE_ROOT = ROOT / "data/processed/kdd_features_v7"
-ARTIFACTS = ROOT / "artifacts/qualification/models_v7"
+FEATURE_ROOT = ROOT / "data/processed/kdd_features_v8"
+ARTIFACTS = ROOT / "artifacts/qualification/models_v8"
 CATEGORICAL = [
     "display_url_id",
     "ad_id",
@@ -354,6 +354,7 @@ def main() -> None:
         "generated_at": datetime.now(UTC).isoformat(),
         "selection_rule": "lowest validation weighted log loss; material threshold 0.0001; calibration chosen only on model_calibration",
         "partition_version": "v7",
+        "feature_version": "v8",
         "sampling_contract": "setting_hash_v7 eligibility with distinct role-purpose namespaces; never physical prefixes",
         "selected_model": winner,
         "selected_calibrator": selected_calibrator,

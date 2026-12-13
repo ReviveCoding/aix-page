@@ -35,8 +35,16 @@ def assign_partitions(frame: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _priors(history: pd.DataFrame, key: str, alpha: float = 20.0) -> dict[int, float]:
-    global_ctr = history["Click"].sum() / history["Impression"].sum()
+def _ctr(history: pd.DataFrame) -> float:
+    impressions = history["Impression"].sum()
+    if not impressions > 0:
+        raise ValueError("CTR history requires positive impressions outside the target fold")
+    return float(history["Click"].sum() / impressions)
+
+
+def _priors(
+    history: pd.DataFrame, key: str, global_ctr: float, alpha: float = 20.0
+) -> dict[int, float]:
     grouped = history.groupby(key, observed=True)[["Click", "Impression"]].sum()
     estimates = (grouped["Click"] + alpha * global_ctr) / (grouped["Impression"] + alpha)
     priors: dict[int, float] = {}
@@ -51,18 +59,23 @@ def crossfit_features(frame: pd.DataFrame, folds: int = 5) -> pd.DataFrame:
     out = frame.copy()
     train_mask = out["partition"].eq("model_train")
     train = out.loc[train_mask]
-    global_ctr = train["Click"].sum() / train["Impression"].sum()
+    if folds < 2:
+        raise ValueError("cross-fitting requires at least two folds")
+    global_ctr = _ctr(train)
+    fold_id = out["setting_key"].map(lambda x: stable_mod(folds, "oof_v1", x))
     out["normalized_position"] = out["Position"] / out["Depth"]
     for key in ["AdID", "AdvertiserID", "DisplayURL", "QueryID"]:
         column = f"hist_{key}_ctr"
         out[column] = np.nan
-        fold_id = out["setting_key"].map(lambda x: stable_mod(folds, "oof_v1", x))
         for fold in range(folds):
             target = train_mask & fold_id.eq(fold)
+            if not target.any():
+                continue
             history = out.loc[train_mask & ~fold_id.eq(fold)]
-            mapping = _priors(history, key)
-            out.loc[target, column] = out.loc[target, key].map(mapping).fillna(global_ctr)
-        mapping = _priors(train, key)
+            prior = _ctr(history)
+            mapping = _priors(history, key, prior)
+            out.loc[target, column] = out.loc[target, key].map(mapping).fillna(prior)
+        mapping = _priors(train, key, global_ctr)
         out.loc[~train_mask, column] = out.loc[~train_mask, key].map(mapping).fillna(global_ctr)
     out["cold_query"] = ~out["QueryID"].isin(set(train["QueryID"]))
     out["cold_ad"] = ~out["AdID"].isin(set(train["AdID"]))
