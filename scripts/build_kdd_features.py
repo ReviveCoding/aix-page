@@ -12,8 +12,8 @@ from aix_page.utils.hashing import sha256_file
 
 ROOT = Path(__file__).resolve().parents[1]
 DATABASE = ROOT / "data/processed/aix_page.duckdb"
-OUTPUT = ROOT / "data/processed/kdd_features_v7"
-MANIFEST = ROOT / "artifacts/qualification/kdd_feature_manifest_v7.json"
+OUTPUT = ROOT / "data/processed/kdd_features_v8"
+MANIFEST = ROOT / "artifacts/qualification/kdd_feature_manifest_v8.json"
 KEYS = {
     "ad": ["ad_id"],
     "advertiser": ["advertiser_id"],
@@ -25,31 +25,7 @@ KEYS = {
 }
 
 
-def main() -> None:
-    if OUTPUT.exists() and any(OUTPUT.rglob("*.parquet")):
-        raise FileExistsError(f"feature output already exists: {OUTPUT}")
-    free_before = shutil.disk_usage(ROOT).free
-    if free_before - 18 * 1024**3 < 50 * 1024**3:
-        raise RuntimeError("feature projection violates 50 GiB floor")
-    OUTPUT.mkdir(parents=True, exist_ok=True)
-    started = time.perf_counter()
-    connection = duckdb.connect(str(DATABASE))
-    connection.execute("SET threads=8")
-    connection.execute(f"SET temp_directory='{(ROOT / 'data/processed/duckdb_tmp').as_posix()}'")
-    connection.execute("SET preserve_insertion_order=false")
-    connection.execute(
-        """
-        CREATE OR REPLACE TABLE qualification_base AS
-        SELECT *, (hash(setting_hash_v7, 'oof_v7') % 5)::UTINYINT AS oof_fold
-        FROM fact_sponsored_search_v7
-        WHERE hash(setting_hash_v7, 'qualification_sample_v7') % 1000 <
-          CASE data_role
-            WHEN 'model_train' THEN 80
-            WHEN 'experiment_context_pool' THEN 80
-            ELSE 100
-          END
-        """
-    )
+def create_feature_view(connection: duckdb.DuckDBPyConnection) -> float:
     train = "qualification_base WHERE data_role='model_train'"
     for name, columns in KEYS.items():
         group = ", ".join(columns)
@@ -66,7 +42,22 @@ def main() -> None:
     global_clicks, global_impressions = connection.execute(
         f"SELECT sum(click)::DOUBLE, sum(impression)::DOUBLE FROM {train}"
     ).fetchone()
+    if not global_impressions or global_impressions <= 0:
+        raise ValueError("CTR history requires positive training impressions")
     global_ctr = float(global_clicks / global_impressions)
+    folds = connection.execute(
+        f"SELECT oof_fold, sum(click), sum(impression) FROM {train} GROUP BY oof_fold"
+    ).fetchall()
+    prior_cases = []
+    for fold, clicks, impressions in folds:
+        if global_impressions <= impressions:
+            raise ValueError("No training impressions outside the target fold")
+        prior = (global_clicks - clicks) / (global_impressions - impressions)
+        prior_cases.append(f"WHEN b.oof_fold={int(fold)} THEN {float(prior)}::DOUBLE")
+    prior_expr = (
+        f"CASE WHEN b.data_role='model_train' THEN CASE {' '.join(prior_cases)} END "
+        f"ELSE {global_ctr}::DOUBLE END"
+    )
     joins: list[str] = []
     features: list[str] = []
     for name, columns in KEYS.items():
@@ -88,7 +79,7 @@ def main() -> None:
             f"ELSE coalesce(t_{name}.impressions,0) END"
         )
         features.append(
-            f"(({clicks}) + 20.0*{global_ctr}) / (({impressions}) + 20.0) AS hist_{name}_ctr"
+            f"(({clicks}) + 20.0*({prior_expr})) / (({impressions}) + 20.0) AS hist_{name}_ctr"
         )
         features.append(f"coalesce(t_{name}.support,0) AS {name}_support")
     connection.execute(
@@ -132,6 +123,35 @@ def main() -> None:
         {" ".join(joins)}
         """
     )
+    return global_ctr
+
+
+def main() -> None:
+    if OUTPUT.exists() and any(OUTPUT.rglob("*.parquet")):
+        raise FileExistsError(f"feature output already exists: {OUTPUT}")
+    free_before = shutil.disk_usage(ROOT).free
+    if free_before - 18 * 1024**3 < 50 * 1024**3:
+        raise RuntimeError("feature projection violates 50 GiB floor")
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    started = time.perf_counter()
+    connection = duckdb.connect(str(DATABASE))
+    connection.execute("SET threads=8")
+    connection.execute(f"SET temp_directory='{(ROOT / 'data/processed/duckdb_tmp').as_posix()}'")
+    connection.execute("SET preserve_insertion_order=false")
+    connection.execute(
+        """
+        CREATE OR REPLACE TABLE qualification_base AS
+        SELECT *, (hash(setting_hash_v7, 'oof_v7') % 5)::UTINYINT AS oof_fold
+        FROM fact_sponsored_search_v7
+        WHERE hash(setting_hash_v7, 'qualification_sample_v7') % 1000 <
+          CASE data_role
+            WHEN 'model_train' THEN 80
+            WHEN 'experiment_context_pool' THEN 80
+            ELSE 100
+          END
+        """
+    )
+    global_ctr = create_feature_view(connection)
     connection.execute(
         f"COPY (SELECT * EXCLUDE(query_tokens, keyword_tokens, title_tokens, description_tokens) "
         f"FROM qualification_features) TO '{OUTPUT.as_posix()}' "
@@ -161,6 +181,8 @@ def main() -> None:
         "role_counts": counts,
         "setting_groups_crossing_roles": int(crossing),
         "partition_version": "v7",
+        "feature_version": "v8",
+        "smoothing_prior": "other folds for training, all training for evaluation",
         "oof_folds": 5,
         "smoothing_impressions": 20.0,
         "global_training_ctr": global_ctr,

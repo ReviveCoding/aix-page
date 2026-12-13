@@ -1,5 +1,7 @@
 # AIX-Page
 
+> Historical results below used v7 features. Their training-fold smoothing prior included held-out clicks. The v8 pipeline excludes each training fold from both the prior and group counts. Rebuild features, refit and calibrate the models, and rerun dependent evaluations with a fresh holdout before relying on those numbers for v8.
+
 ## Search Ads Experimentation, Causal Analysis & Safe Policy Evaluation
 
 **A reproducible research benchmark combining 149.6M public sponsored-search records, GPU CTR modeling, a 17.0M-session controlled semi-synthetic whole-page experiment, and policy-level safety evaluation.**
