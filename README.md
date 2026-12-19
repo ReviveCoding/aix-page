@@ -93,7 +93,7 @@ sql/                DuckDB mart definitions
 scripts/            public-safe ingestion/model reproduction entry points
 configs/            sanitized frozen and development specifications
 public_evidence/    compact locked summaries and provenance
-reports/            recruiter and technical cards
+reports/            data, model, experiment and policy cards
 docs/               access, methods, architecture, reproducibility, claims
 ```
 
