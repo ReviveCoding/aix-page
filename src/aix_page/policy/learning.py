@@ -108,9 +108,11 @@ def ope_scores_from_matrix(
     """OPE scores using a precomputed all-treatment outcome matrix."""
     if matrix.shape != (len(frame), len(TREATMENTS)):
         raise ValueError("outcome prediction matrix has an invalid shape")
-    indices = np.asarray([TREATMENTS.index(str(choice)) for choice in choices])
+    indices = np.asarray([TREATMENTS.index(str(choice)) for choice in choices], dtype=np.intp)
     selected = matrix[np.arange(len(frame)), indices]
-    observed_indices = np.asarray([TREATMENTS.index(str(t)) for t in frame["treatment"]])
+    observed_indices = np.asarray(
+        [TREATMENTS.index(str(t)) for t in frame["treatment"]], dtype=np.intp
+    )
     observed_model = matrix[np.arange(len(frame)), observed_indices]
     matched = frame["treatment"].to_numpy() == choices
     inverse = matched.astype(float) * len(TREATMENTS)
