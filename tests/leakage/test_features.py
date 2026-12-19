@@ -42,7 +42,7 @@ def test_sql_smoothing_and_unseen_id_use_out_of_fold_prior() -> None:
             CREATE TABLE qualification_base AS
             SELECT ad_id, oof_fold, data_role, click, 1 impression, 1 advertiser_id,
                    1 query_id, 1 keyword_id, 1 title_id, 1 description_id, 1 display_url_id,
-                   1 user_id, 1 position, 1 depth
+                   1 AS user_id, 1 AS "position", 1 AS depth
             FROM (VALUES (1,0,'model_train',0),(2,1,'model_train',1),
                          (3,0,'model_validation',1)) AS t(ad_id, oof_fold, data_role, click)
         """)
